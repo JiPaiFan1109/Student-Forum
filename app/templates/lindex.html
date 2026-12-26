@@ -1,117 +1,39 @@
-{% extends "bootstrap/base.html" %}
-{% block content %}
-{% import "bootstrap/wtf.html" as wtf %}
-{% import "_macros.html" as macros %}
-        <head>
-            <meta charset="UTF-8" />
-            <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <title>BJUT Forum</title>
-            <link rel="shortcut icon" href="../static/img/logo.jpeg" />
-            <link rel='stylesheet' id='main-css-css' href='../static/css_b/main_index.css' type='text/css' media='all' />
-            <link href="../static/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-            <link rel="stylesheet" href="../static/css_userinfo/userinfo.css" type="text/css">
-            <link rel="stylesheet" href="../static/css/homepage.css" type="text/css">
-            <link rel="stylesheet" href="../static/css/lostAndFound.css" type="text/css">
-
-
-        </head>
-
-        <div>
-        {% include 'base.html' %}
+{% extends "base.html" %}
+{% from "_macros.html" import icon,person,stamp,pager,empty,lost_kind with context %}
+{% block title %}失物招领{% endblock %}
+{% block body %}
+<div class="board">
+  <div class="section-line">
+    <div><h1>失物招领</h1><p class="muted">先核对物品特征，再约在校内公共场所交接。</p></div>
+    <a class="btn btn-primary" href="{{ url_for('main.new_lost') }}">{{ icon('plus') }}发布寻物或招领</a>
+  </div>
+  <div class="paper filters">
+    <nav class="tabs" aria-label="物品类型">
+      {% for id,label in (('','全部'),('lost','寻物'),('found','招领')) %}
+      <a {{ 'aria-current=page' if kind==id }} href="{{ url_for('main.lindex',kind=id or none,status=status,q=q or none) }}">{{ label }}</a>
+      {% endfor %}
+    </nav>
+    <nav class="status-tabs" aria-label="办理状态">
+      {% for id,label in (('open','进行中'),('resolved','已办结'),('all','全部状态')) %}
+      <a {{ 'aria-current=page' if status==id }} href="{{ url_for('main.lindex',status=id,kind=kind or none,q=q or none) }}">{{ label }}</a>
+      {% endfor %}
+    </nav>
+  </div>
+  {% if q %}<p class="subhead">“{{ q }}” · {{ items.total }} 条信息 <a href="{{ url_for('main.lindex') }}">清除搜索</a></p>{% endif %}
+  <div class="paper item-list">
+    {% for item in items.items %}
+      <a class="item-row" href="{{ url_for('main.lpost',id=item.id) }}">
+        {% if item.photo %}<img src="{{ url_for('main.photo',id=item.id) }}" alt="">
+        {% else %}<div class="placeholder-image">{{ icon("backpack" if item.lorf=="lost" else "map-pin") }}</div>{% endif %}
+        <div class="item-text">
+          <h2>{{ lost_kind(item) }}{{ item.title }}</h2>
+          <p>{{ item.body_html|striptags|truncate(130,true,'…') }}</p>
+          <div class="byline"><span>{{ icon("map-pin") }} {{ item.location }}</span><span class="dot"></span>{{ stamp(item) }}</div>
         </div>
-
-
-        <div class="contain flash" >
-	{% for message in get_flashed_messages() %}
-	<div class="alert alert-info">
-        <button type="button" class="closeU xxx" data-dismiss="alert" aria-label="Close">
-        <span aria-hidden="true">Close</span>
-        </button>
-        <strong>{{ message }}</strong>
-    </div>
-            {% endfor %}
-	</div>
-
-        <div class="pic">
-            <p class="font">Lost and Found</p>
-        </div>
-
-
-<form action=""  class="search-form clearfix laf" method="post" novalidate autocomplete="off">
-    {{ sform.csrf_token }}
-    <input id="text" class="search-term required laf" type="text" name="text" placeholder="Search whatever you want" title="Please enter a search term">
-    <button class="searchBtn" name="submit" type="submit" ><span>Search</span></button>
-    <div id="search-error-container"></div>
-</form>
-
-<!--<div class="boxLFRight">-->
-<!--    <p>放搜索与LandF的种类、图片</p>-->
-<!--</div>-->
-
-        <div class="boxLF">
-
-            {% for lpost in lposts %}
-
-            <p class="lOne">{{ lpost.title }}</p>
-            <p class="details name">Details:</p>
-            <p class="leftLine"></p>
-            <p class="details">{{ lpost.details }}</p>
-            <img class="photo" src="{{ lpost.photo }}" >
-            <img class="avatar lAvatar" src="{{ lpost.author.real_avatar }}" >
-            <p class="lInfo">{{ lpost.author.username }}</p>
-            <p class="lInfo name">Location:</p>
-            <p class="lInfo">{{ lpost.location }}</p>
-            <p class="lInfo name">Reward:</p>
-            <p class="lInfo">{{ lpost.reward }}</p>
-            <p class="lInfo name">ConTact:</p>
-            <p class="lInfo">{{ lpost.contact }}</p>
-            <p class="lInfo name">Time:</p>
-            <p class="lInfo">{{ lpost.moment }}</p>
-            <p class="line"></p>
-            {% endfor %}
-
-<div class="pagination alf">
-    {{ macros.pagination_widget(pagination, '.lindex') }}
+        {{ icon('chevron-right') }}
+      </a>
+    {% else %}{{ empty('没有匹配的物品','试试其他关键词，或切换到全部状态。') }}{% endfor %}
+    {{ pager(items) }}
+  </div>
 </div>
-
-           <form action="" method="post" class="lForm" enctype="multipart/form-data" role="lform">
-               {{ lform.csrf_token }}
-               <label class="tit_font">Post your Lost and Found:</label>
-               <p></p>
-               <br>
-               <div class="postOne"><label class="lPostFont" for="title">Title:</label>
-                   <div><input class="lInput" id="title" name="title" style="width: 600px" placeholder="Subject" required/></div>
-               </div>
-
-               <div class="postOne"><label class="lPostFont" for="lorf">lose or find:</label>
-                   <div><input class="lInputOne" id="lorf" name="lorf" style="width: 600px" placeholder="lose or find" value=""></div>
-               </div>
-
-               <div class="form-group  required"><label class="lPostFont" for="location">Location:</label>
-                   <div><input class="lInput" id="location" name="location" style="width: 600px" placeholder="Location" required value=""></div>
-               </div>
-               <div class="form-group  required"><label class="lPostFont" for="contact">Contact:</label>
-
-                   <div><input class="lInput" id="contact" name="contact" style="width: 600px" placeholder="Contact" required value=""></div>
-               </div>
-               <div class="form-group "><label class="lPostFont" for="reward">Reward:</label>
-                   <div><input class="lInput" id="reward" name="reward" style="width: 600px" placeholder="Reward" value=""></div>
-               </div>
-
-               <div class="form-group  required"><label class="lPostFont">Details:</label>
-                   <div class="flask-pagedown"><textarea class="postTwo lNew flask-pagedown-input" id="flask-pagedown-details" name="details" maxlength="150" style="width: 600px" placeholder="Enter some details" required></textarea></div>
-                   <div class="flask-pagedown-preview" id="flask-pagedown-details-preview"></div>
-
-               </div>
-               <img src="../static/img/picture.png" class="addPic">
-                <div class="form-group  required"><label class="control-label" for="photo"></label>
-                   	<input id="photo" type="file" name="photo" style=" position:absolute; margin-left: 650px; margin-top: -110px; opacity: 0; background-color: white; width: 60px;height:60px; overflow:hidden;z-index: 990" />
-               </div>
-               <input class="lBtn" id="submit" name="submit" type="submit" value="Submit">
-           </form>
-            <span class="new">.</span>
-
-        </div>
-
-
 {% endblock %}

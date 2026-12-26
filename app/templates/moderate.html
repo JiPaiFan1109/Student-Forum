@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "_macros.html" import person,stamp,pager,empty,csrf with context %}
+{% block title %}回复管理{% endblock %}
+{% block body %}
+<section class="paper single">
+  <div class="section-line">
+    <h1>回复管理</h1>
+    <nav class="status-tabs" aria-label="显示状态">
+      <a href="{{ url_for('main.moderate') }}" {{ 'aria-current=page' if not hidden }}>公开中</a>
+      <a href="{{ url_for('main.moderate',hidden=1) }}" {{ 'aria-current=page' if hidden }}>已隐藏</a>
+    </nav>
+  </div>
+  {% for c in entries.items %}
+    <div class="activity">
+      <div class="byline">{{ person(c.author) }} {{ stamp(c) }}</div>
+      <p>{{ c.body }}</p>
+      <div class="section-line">
+        <a class="jump-link" href="{{ url_for('main.jump',id=c.id) }}">查看讨论</a>
+        <form action="{{ url_for('main.moderate_comment',id=c.id) }}" method="post">{{ csrf() }}
+          <input type="hidden" name="hidden" value="{{ 0 if hidden else 1 }}">
+          <button class="btn btn-light">{{ '恢复公开' if hidden else '隐藏回复' }}</button>
+        </form>
+      </div>
+    </div>
+  {% else %}{{ empty('暂无记录','可以切换显示状态，查看其他回复。') }}{% endfor %}
+  {{ pager(entries) }}
+</section>
+{% endblock %}

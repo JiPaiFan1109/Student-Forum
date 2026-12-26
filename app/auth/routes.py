@@ -1,100 +1,139 @@
-from flask import render_template, flash, redirect, url_for, request, current_app
-from flask_login import login_user, login_required, logout_user, current_user
-from .password import PasswordTool
-from app.auth.email import send_email
-from . import auth
-from .forms import LoginForm, RegistrationForm
+from urllib.parse import urlsplit
+
+from flask import (
+    abort,
+    current_app,
+    flash,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
+from flask_login import current_user, login_required, login_user, logout_user
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
 from .. import db
-from ..models import User
-from werkzeug.security import generate_password_hash
+from ..models import User, now
+from . import auth
+from .email import send_confirmation
+from .forms import LoginForm, RegistrationForm
 
 
-@auth.route('/login', methods=['GET', 'POST'])
+def safe_next():
+    target = request.args.get("next", "")
+    if (
+        target.startswith("/")
+        and not target.startswith("//")
+        and "\\" not in target
+        and not any(ord(c) < 32 for c in target)
+        and not urlsplit(target).netloc
+    ):
+        return target
+    return url_for("main.index")
+
+
+def sign_in(user, remember=False):
+    session.clear()
+    login_user(user, remember=remember)
+    user.last_seen = now()
+    db.session.commit()
+
+
+@auth.route("/login", methods=["GET", "POST"])
 def login():
+    if current_user.is_authenticated:
+        return redirect(url_for("main.index"))
     form = LoginForm()
-    print(form.validate_on_submit())
     if form.validate_on_submit():
-        passw_hash = generate_password_hash(form.password.data)
-        user = User.query.filter_by(email=form.email.data).first()
-        if user is not None and user.verify_password(form.password.data):
-            login_user(user, form.remember_me.data)
-            current_user.statue = True
-            next = request.args.get('next')
-            if next is None or not next.startswith('/'):
-                next = url_for('main.index')
-            return redirect(next)
-        flash('Invalid username or password.')
-    return render_template('login.html', form=form)
+        user = db.session.scalar(select(User).filter_by(email=form.email.data.lower()))
+        if user and user.verify_password(form.password.data):
+            sign_in(user, form.remember_me.data)
+            if not user.confirmed:
+                return redirect(url_for(".unconfirmed"))
+            return redirect(safe_next())
+        flash("邮箱或密码不正确。", "warning")
+    return render_template("login.html", form=form)
 
 
-@auth.route('/logout')
+@auth.post("/demo/<role>")
+def demo_login(role):
+    if not current_app.config["DEMO"] or role not in ("student", "admin"):
+        abort(404)
+    from ..seed import DEMO_EMAILS
+
+    user = db.one_or_404(
+        select(User).filter_by(email=DEMO_EMAILS[role], confirmed=True)
+    )
+    sign_in(user)
+    return redirect(url_for("main.administrator") if role == "admin" else safe_next())
+
+
+@auth.post("/logout")
 @login_required
 def logout():
-    current_user.statue = False
     logout_user()
-    flash('You have been logged out.')
-    return redirect(url_for('main.index'))
+    session.pop("recent_reads", None)
+    return redirect(url_for("main.index"))
 
 
-@auth.route('/register', methods=['GET', 'POST'])
+@auth.route("/register", methods=["GET", "POST"])
 def register():
+    if current_user.is_authenticated:
+        return redirect(url_for("main.index"))
     form = RegistrationForm()
-    password = str(form.password.data)
-    check = PasswordTool(password)
-    check.process_password()
     if form.validate_on_submit():
-        user = User(email=form.email.data,
-                    username=form.username.data,
-                    password=form.password.data
-                    )
+        user = User(
+            email=form.email.data.lower(),
+            username=form.username.data,
+            password=form.password.data,
+        )
         db.session.add(user)
-        db.session.commit()
-        token = user.generate_confirmation_token()
-        if send_email(user.email, 'BJUT Forum Confirmation', 'confirm', user=user, token=token):
-            flash('The email address is not existed or the network is not connected')
+        try:
+            db.session.commit()
+        except IntegrityError:
+            db.session.rollback()
+            flash("昵称或邮箱已被使用，请换一个或直接登录。", "warning")
         else:
-            flash('You can now check your email')
-        # flash('Register successfully')   #判断邮件是否成功发送
-        return redirect(url_for('auth.login'))
-        # return redirect(url_for('main.index'))
-    return render_template('register.html', form=form, level=check.strength_level)
+            sign_in(user)
+            send_confirmation(user)
+            return redirect(url_for(".unconfirmed"))
+    return render_template("register.html", form=form)
 
 
-@auth.route('/confirm/<token>')
+@auth.get("/unconfirmed")
+@login_required
+def unconfirmed():
+    if current_user.confirmed:
+        return redirect(url_for("main.index"))
+    token = (
+        current_user.generate_confirmation_token()
+        if current_app.config["MAIL_SUPPRESS_SEND"]
+        else None
+    )
+    return render_template("unconfirmed.html", token=token, from_email=False)
+
+
+@auth.route("/confirm/<token>", methods=["GET", "POST"])
 @login_required
 def confirm(token):
     if current_user.confirmed:
-        return redirect(url_for('main.index'))
-    if current_user.confirm(token):
-        db.session.commit()
-    else:
-        flash('这个确认链接不可用，或已超时')
-    current_user.statue = True
-    return redirect(url_for('main.index'))
+        return redirect(url_for("main.index"))
+    if not current_user.valid_confirmation(token):
+        flash("确认链接无效、已过期或不属于当前账号。", "warning")
+        return redirect(url_for(".unconfirmed"))
+    if request.method == "GET":
+        return render_template("unconfirmed.html", token=token, from_email=True)
+    current_user.confirmed = True
+    db.session.commit()
+    flash("邮箱已确认，可以参与校园讨论了。", "success")
+    return redirect(url_for("main.index"))
 
 
-@auth.before_app_request
-def before_request():
-    if current_user.is_authenticated \
-            and not current_user.confirmed \
-            and request.endpoint[:5] != 'auth.' \
-            and request.endpoint != 'static':
-        return redirect(url_for('auth.unconfirmed'))
-
-
-@auth.route('/unconfirmed')
-def unconfirmed():
-    if current_user.is_anonymous or current_user.confirmed:
-        return redirect(url_for('main.index'))
-    flash('Invalid email, please try it again')
-    return render_template('unconfirmed.html')
-
-
-@auth.route('/confirm')
+@auth.post("/confirm")
 @login_required
 def resend_confirmation():
-    token = current_user.generate_confirmation_token()
-    send_email(current_user.email, '确认你的账户',
-               'auth/email/confirm', current_user, token)
-    flash('新确认账户邮件已发送到邮箱，注意查收.')
-    return redirect(url_for('main.index'))
+    if not current_user.confirmed:
+        send_confirmation(current_user)
+    return redirect(url_for(".unconfirmed"))

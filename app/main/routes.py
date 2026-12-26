@@ -1,570 +1,570 @@
-from datetime import datetime
-from collections import Counter
-from flask import render_template, flash, redirect, url_for, session, abort, request, current_app, make_response
-from flask_login import login_required, current_user
-from . import main
-from .forms import EditProfileForm, PostForm, AnnouncementForm, \
-    CommentForm, SearchForm, ChangeAvatarForm, ReplyForm, LostAndFoundForm, LikePostForm
+"""Public discussions, category feeds, follows and saved posts."""
+
+from flask import (
+    abort,
+    current_app,
+    flash,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
+from flask_login import current_user
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import joinedload
+from wtforms import SelectChoice
+
 from .. import db
-from ..decorators import permission_required
-from ..models import User, Permission, Post, Comment, Announcement, Category, LAFPost
-from .echarts import *
-from .keyextract import testKey
-from wtforms import ValidationError
-
-@main.route('/testing_file', methods=['GET', 'POST'])
-def testing_file():
-    return render_template("testing_file.html", Map_options=getWordCloud())
-
-@main.route('/lost&found', methods=['GET', 'POST'])
-def lindex():
-    lform = LostAndFoundForm()
-    content = ''
-    if lform.validate_on_submit() and \
-            current_user.can(Permission.WRITE):
-        t = lform.title.data
-        photo = request.files['photo']
-        fname = photo.filename
-        upload_folder = current_app.config['LAF_UPLOAD_FOLDER']
-        allowed_extensions = ['png', 'jpg', 'jpeg', 'gif']
-        fext = fname.rsplit('.', 1)[-1] if '.' in fname else ''
-        if fext not in allowed_extensions:
-            flash('Please check if its one of png, '
-                  'jpg, jpeg and gif')
-            return redirect(url_for('.lindex'))
-        target = '{}{}.{}'.format(upload_folder, t, fext)
-        photo.save(target)
-        lpost = LAFPost(title=lform.title.data,
-                        details=lform.details.data,
-                        author=current_user._get_current_object(),
-                        photo='/static/lostAndFoundPhoto/{}.{}'.format(t, fext),
-                        contact=lform.contact.data,
-                        location=lform.location.data,
-                        reward=lform.reward.data,
-                        lorf=lform.lorf.data,
-                        moment=datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
-        category = Category.query.get(11)
-        category.heat += 1
-        db.session.add(lpost)
-        flash('Your post has been pushed.')
-        return redirect(url_for('.lindex'))
-    sform = SearchForm()
-    if sform.validate_on_submit():
-        content = sform.text.data
-    page = request.args.get('page', 1, type=int)
-    query = LAFPost.query
-    pagination = query.filter(
-        LAFPost.title.like('%' + content + '%')).order_by(
-        LAFPost.timestamp.desc()).paginate(
-        page, per_page=current_app.config['FLASK_POSTS_PER_PAGE'],
-        error_out=False)
-    posts = pagination.items
-    return render_template('lindex.html', lform=lform, sform=sform, lposts=posts,
-                           pagination=pagination, show_followed=show_followed,
-                           )
+from ..decorators import admin_required, permission_required
+from ..models import (
+    Announcement,
+    Bookmark,
+    Category,
+    Comment,
+    Follow,
+    LAFPost,
+    Permission,
+    Post,
+    PostLike,
+    User,
+    now,
+)
+from . import main
+from .forms import (
+    AnnouncementForm,
+    CommentForm,
+    EditProfileForm,
+    LostAndFoundForm,
+    PostForm,
+)
+from .keyextract import refresh_keywords
+from .media import picture_response, store_picture
+from .queries import (
+    categories,
+    hot,
+    inbox,
+    paginate,
+    prepare_posts,
+    recommended,
+    sidebar,
+)
 
 
-@main.route('/', methods=['GET', 'POST'])
-def index():
-    form = PostForm()
-    content = ''
-    result = testKey()
-    keyList = result['key']
-    cloudKey = []
-    for i in range(len(Post.query.all())):
-        k = keyList[i].split()
-        for i in k:
-            cloudKey.append(i)
-        word_counts = Counter(cloudKey)
-        cK = word_counts.most_common(10)
-        cloudKeys = []
-        for i in cK:
-            cloudKeys.append(i[0])
-    if form.validate_on_submit() and \
-            current_user.can(Permission.WRITE):
-        category_id = form.category_id.data
-        categories = Category.query.get(category_id)
-        if not categories:
-            flash('There is no such category, please check the number.')
-        post = Post(title=form.title.data,
-                    body=form.body.data,
-                    category_id=form.category_id.data,
-                    author=current_user._get_current_object(),
-                    moment=datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
-        post.categories = categories.name
-        category = Category.query.get(post.category_id)
-        category.heat += 1
-        db.session.add(post)
-        return redirect(url_for('.index'))
-    sform = SearchForm()
-    liform = LikePostForm()
-    if sform.validate_on_submit():
-        content = sform.text.data
-    page = request.args.get('page', 1, type=int)
-    show_followed = False
-    if current_user.is_authenticated:
-        show_followed = bool(request.cookies.get('show_followed', ''))
-    if show_followed:
-        query = current_user.followed_posts.filter(Post.author_id != current_user.id)
-        show_followed = True
-    else:
-        query = Post.query
-        show_followed = False
-    categories = Category.query.all()
-    category_id = request.args.get('category_id', type=int, default=None)
+def record(model, key):
+    if not 0 < key <= 2**31 - 1:
+        abort(404)
+    return db.get_or_404(model, key)
 
-    pagination = query.filter(
-        Post.title.like('%' + content + '%') +
-        Post.categories.like('%' + content + '%') +
-        Post.keyA.like('%' + content + '%') +
-        Post.keyB.like('%' + content + '%') +
-        Post.keyC.like('%' + content + '%') +
-        Post.keyD.like('%' + content + '%') +
-        Post.keyE.like('%' + content + '%')).order_by(Post.timestamp.desc()).paginate(
-        page, per_page=current_app.config['FLASK_POSTS_PER_PAGE'],
-        error_out=False)
-    if liform.validate_on_submit():
-        userKey = []
-        keyPosts = current_user.posts.order_by(Post.timestamp.desc())
-        for i in keyPosts:
-            userKey.append(i.keyA)
-            userKey.append(i.keyB)
-            userKey.append(i.keyC)
-            userKey.append(i.keyD)
-            userKey.append(i.keyE)
-        word_counts = Counter(userKey)
-        uK = word_counts.most_common(5)
-        userKeys = []
-        for i in uK:
-            userKeys.append(i[0])
-        followKey = [];
-        paginatio = current_user.followers.paginate(
-            page, per_page=current_app.config['FLASKY_FOLLOWERS_PER_PAGE'],
-            error_out=False)
-        follows = [item.follower
-                   for item in paginatio.items]
-        print(follows, 'type is', type(follows))
-        print(follows[0], 'type is', type(follows[0]))
-        for i in follows:
-            print(i, 'type is', type(i))
-            followKey.append(i.keyA)
-            followKey.append(i.keyB)
-            followKey.append(i.keyC)
-            followKey.append(i.keyD)
-            followKey.append(i.keyE)
-        word_counts = Counter(followKey)
-        fK = word_counts.most_common(5)
-        followKeys = []
-        for i in fK:
-            followKeys.append(i[0])
-        pagination = query.filter(
-            Post.title.like('%' + userKeys[0] + '%') +
-            Post.categories.like('%' + userKeys[0] + '%') +
-            Post.keyA.like('%' + userKeys[0] + '%') +
-            Post.keyB.like('%' + userKeys[0] + '%') +
-            Post.keyC.like('%' + userKeys[0] + '%') +
-            Post.keyD.like('%' + userKeys[0] + '%') +
-            Post.keyE.like('%' + userKeys[0] + '%') +
-            Post.title.like('%' + userKeys[0] + '%') +
-            Post.categories.like('%' + userKeys[1] + '%') +
-            Post.keyA.like('%' + userKeys[1] + '%') +
-            Post.keyB.like('%' + userKeys[1] + '%') +
-            Post.keyC.like('%' + userKeys[1] + '%') +
-            Post.keyD.like('%' + userKeys[1] + '%') +
-            Post.keyE.like('%' + userKeys[1] + '%') +
-            Post.title.like('%' + userKeys[1] + '%') +
-            Post.categories.like('%' + userKeys[2] + '%') +
-            Post.keyA.like('%' + userKeys[2] + '%') +
-            Post.keyB.like('%' + userKeys[2] + '%') +
-            Post.keyC.like('%' + userKeys[2] + '%') +
-            Post.keyD.like('%' + userKeys[2] + '%') +
-            Post.keyE.like('%' + userKeys[2] + '%') +
-            Post.title.like('%' + userKeys[2] + '%') +
-            Post.categories.like('%' + userKeys[3] + '%') +
-            Post.keyA.like('%' + userKeys[3] + '%') +
-            Post.keyB.like('%' + userKeys[3] + '%') +
-            Post.keyC.like('%' + userKeys[3] + '%') +
-            Post.keyD.like('%' + userKeys[3] + '%') +
-            Post.keyE.like('%' + userKeys[3] + '%') +
-            Post.title.like('%' + userKeys[3] + '%') +
-            Post.categories.like('%' + userKeys[4] + '%') +
-            Post.keyA.like('%' + userKeys[4] + '%') +
-            Post.keyB.like('%' + userKeys[4] + '%') +
-            Post.keyC.like('%' + userKeys[4] + '%') +
-            Post.keyD.like('%' + userKeys[4] + '%') +
-            Post.keyE.like('%' + userKeys[4] + '%') +
-            Post.title.like('%' + userKeys[0] + '%') +
-            Post.categories.like('%' + userKeys[0] + '%') +
-            Post.keyA.like('%' + followKeys[0] + '%') +
-            Post.keyB.like('%' + followKeys[0] + '%') +
-            Post.keyC.like('%' + followKeys[0] + '%') +
-            Post.keyD.like('%' + followKeys[0] + '%') +
-            Post.keyE.like('%' + followKeys[0] + '%') +
-            Post.title.like('%' + followKeys[0] + '%') +
-            Post.categories.like('%' + followKeys[1] + '%') +
-            Post.keyA.like('%' + followKeys[1] + '%') +
-            Post.keyB.like('%' + followKeys[1] + '%') +
-            Post.keyC.like('%' + followKeys[1] + '%') +
-            Post.keyD.like('%' + followKeys[1] + '%') +
-            Post.keyE.like('%' + followKeys[1] + '%') +
-            Post.title.like('%' + followKeys[1] + '%') +
-            Post.categories.like('%' + followKeys[2] + '%') +
-            Post.keyA.like('%' + followKeys[2] + '%') +
-            Post.keyB.like('%' + followKeys[2] + '%') +
-            Post.keyC.like('%' + followKeys[2] + '%') +
-            Post.keyD.like('%' + followKeys[2] + '%') +
-            Post.keyE.like('%' + followKeys[2] + '%') +
-            Post.title.like('%' + followKeys[2] + '%') +
-            Post.categories.like('%' + followKeys[3] + '%') +
-            Post.keyA.like('%' + followKeys[3] + '%') +
-            Post.keyB.like('%' + followKeys[3] + '%') +
-            Post.keyC.like('%' + followKeys[3] + '%') +
-            Post.keyD.like('%' + followKeys[3] + '%') +
-            Post.keyE.like('%' + followKeys[3] + '%') +
-            Post.title.like('%' + followKeys[3] + '%') +
-            Post.categories.like('%' + followKeys[4] + '%') +
-            Post.keyA.like('%' + followKeys[4] + '%') +
-            Post.keyB.like('%' + followKeys[4] + '%') +
-            Post.keyC.like('%' + followKeys[4] + '%') +
-            Post.keyD.like('%' + followKeys[4] + '%') +
-            Post.keyE.like('%' + followKeys[4] + '%')).order_by(Post.timestamp.desc()).paginate(
-            page, per_page=current_app.config['FLASK_POSTS_PER_PAGE'],
-            error_out=False)
+
+def student(username):
+    return db.one_or_404(select(User).filter_by(username=username, confirmed=True))
+
+
+def query_text():
+    return request.args.get("q", "").strip()[:80]
+
+
+def target_state():
+    if request.form.get("active") not in {"1", "0"}:
+        abort(400)
+    return request.form["active"] == "1"
+
+
+def set_link(model, enabled=None, **keys):
+    """Use an explicit desired state, so a repeated request is safe."""
+    if enabled is None:
+        enabled = target_state()
+    row = db.session.scalar(select(model).filter_by(**keys))
+    if enabled and row is None:
+        db.session.add(model(**keys))
+    elif not enabled and row is not None:
+        db.session.delete(row)
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        if not enabled or not db.session.scalar(select(model).filter_by(**keys)):
+            raise
+
+
+@main.app_template_global()
+def page_url(page):
+    args = {
+        key: request.args[key]
+        for key in ("category", "sort", "status", "kind", "hidden", "q")
+        if key in request.args
+    }
+    return url_for(request.endpoint, **request.view_args, **args, page=page)
+
+
+@main.app_context_processor
+def common():
+    unread = False
+    if (
+        current_user.is_authenticated
+        and current_user.confirmed
+        and db.session.is_active
+    ):
+        stmt = inbox(current_user).with_only_columns(Comment.id)
+        if current_user.inbox_read_at is not None:
+            stmt = stmt.where(Comment.timestamp > current_user.inbox_read_at)
+        unread = db.session.scalar(stmt.limit(1)) is not None
+    return {"unread": unread}
+
+
+def feed(kind):
+    query = query_text()
+    category_id = request.args.get("category", 0, type=int)
     if category_id:
-        pagination = query.filter(Post.category_id == category_id).order_by(Post.timestamp.desc()).paginate(
-            page, per_page=current_app.config['FLASK_POSTS_PER_PAGE'],
-            error_out=False)
-    posts = pagination.items
-    return render_template('index.html', form=form, sform=sform, posts=posts, categories=categories, liform=liform,
-                           catgory_id=category_id,
-                           pagination=pagination, show_followed=show_followed,
-                           Cloud_options=getWordCloud(), KeyWordCloud_options=getKeyWordCloud(), Ball_options=getLiquidBall(),
-                           cloudKeys=cloudKeys
-                           )
+        record(Category, category_id)
+    personal = False
+    stmt = select(Post)
+    if kind == "followed":
+        stmt = current_user.followed_posts
+    elif kind == "bookmarks":
+        stmt = stmt.join(Bookmark, Bookmark.post_id == Post.id).where(
+            Bookmark.user_id == current_user.id
+        )
+        stmt = stmt.order_by(Bookmark.timestamp.desc())
+    elif kind == "recommended":
+        stmt, personal = recommended(current_user)
+    if query:
+        stmt = stmt.where(
+            Post.title.icontains(query, autoescape=True)
+            | Post.body.icontains(query, autoescape=True)
+        )
+    if category_id:
+        stmt = stmt.where(Post.category_id == category_id)
+    if kind == "hot":
+        stmt = hot(stmt)
+    else:
+        stmt = stmt.order_by(Post.timestamp.desc(), Post.id.desc())
+    posts = paginate(stmt)
+    prepare_posts(posts.items)
+    return render_template(
+        "index.html",
+        posts=posts,
+        kind=kind,
+        q=query,
+        category_id=category_id,
+        personal=personal,
+        **sidebar(),
+    )
 
 
-@main.route('/announcement', methods=['GET', 'POST'])
-@login_required
+@main.get("/")
+def index():
+    return feed("hot" if request.args.get("sort") == "hot" else "latest")
+
+
+@main.get("/all")
+def show_all():
+    return redirect(url_for(".index"))
+
+
+@main.get("/followed")
+@permission_required(Permission.FOLLOW)
+def show_followed():
+    return feed("followed")
+
+
+@main.get("/bookmarks")
+@permission_required(Permission.COMMENT)
+def bookmarks():
+    return feed("bookmarks")
+
+
+@main.get("/recommended")
+@permission_required(Permission.COMMENT)
+def suggestions():
+    return feed("recommended")
+
+
+@main.get("/inbox")
+@permission_required(Permission.COMMENT)
+def messages():
+    return render_template(
+        "activity.html", entries=paginate(inbox(current_user)), profile=None
+    )
+
+
+@main.post("/inbox/read")
+@permission_required(Permission.COMMENT)
+def mark_read():
+    current_user.inbox_read_at = now()
+    db.session.commit()
+    return redirect(url_for(".messages"))
+
+
+def compose(item=None):
+    form = PostForm(obj=item)
+    form.category_id.choices = [SelectChoice(str(c.id), c.name) for c in categories()]
+    if form.validate_on_submit():
+        if item is None:
+            item = Post(author_id=current_user.id)
+            db.session.add(item)
+        else:
+            item.edited_at = now()
+        item.category_id = form.category_id.data
+        item.title = form.title.data
+        item.body = form.body.data
+        refresh_keywords(item)
+        db.session.commit()
+        return redirect(url_for(".post", id=item.id))
+    return render_template("edit_post.html", form=form, item=item)
+
+
+@main.route("/new", methods=["GET", "POST"])
+@permission_required(Permission.WRITE)
+def create_post():
+    return compose()
+
+
+@main.route("/edit/<int:id>", methods=["GET", "POST"])
+@permission_required(Permission.WRITE)
+def edit(id):
+    item = record(Post, id)
+    if item.author_id != current_user.id:
+        abort(403)
+    return compose(item)
+
+
+@main.post("/post/<int:id>/<any(like,bookmark):action>")
+@permission_required(Permission.COMMENT)
+def react(id, action):
+    item = record(Post, id)
+    if action == "like" and item.author_id == current_user.id:
+        abort(403)
+    set_link(
+        PostLike if action == "like" else Bookmark, user_id=current_user.id, post_id=id
+    )
+    if action == "bookmark" and request.accept_mimetypes.best == "application/json":
+        return {"saved": target_state()}
+    if request.form.get("origin") == "bookmarks":
+        return redirect(url_for(".bookmarks"))
+    return redirect(url_for(".post", id=id))
+
+
+def note_read(item):
+    if request.method != "GET":
+        return
+    key = f"{item.__tablename__}:{item.id}"
+    recent = session.get("recent_reads", [])
+    if key not in recent:
+        model = type(item)
+        db.session.execute(
+            update(model)
+            .where(model.id == item.id)
+            .values(read_count=model.read_count + 1)
+        )
+        db.session.commit()
+        session["recent_reads"] = [*recent[-59:], key]
+
+
+def discussion(item):
+    lost = isinstance(item, LAFPost)
+    target = Comment.lafpost_id if lost else Comment.post_id
+    belongs = target == item.id
+    roots = select(Comment).where(belongs, Comment.parent_id.is_(None))
+    form = CommentForm()
+    if request.method == "POST":
+        if not current_user.is_authenticated:
+            return current_app.login_manager.unauthorized()
+        if not current_user.confirmed:
+            return redirect(url_for("auth.unconfirmed"))
+        if not current_user.can(Permission.COMMENT):
+            abort(403)
+        if form.validate_on_submit():
+            parent_id = None
+            raw = request.form.get("parent", "")
+            if raw:
+                if not raw.isascii() or not raw.isdigit() or len(raw) > 10:
+                    abort(400)
+                # A reply must belong to this exact thread and be a visible root.
+                parent = db.session.scalar(
+                    roots.where(Comment.id == int(raw), Comment.disabled.is_(False))
+                )
+                if not parent:
+                    abort(400)
+                parent_id = parent.id
+            reply = Comment(
+                author_id=current_user.id,
+                body=form.body.data,
+                parent_id=parent_id,
+                post_id=None if lost else item.id,
+                lafpost_id=item.id if lost else None,
+            )
+            db.session.add(reply)
+            db.session.commit()
+            return redirect(url_for(".jump", id=reply.id))
+    note_read(item)
+    page = paginate(roots.order_by(Comment.id), size=15)
+    grouped = {comment.id: [] for comment in page.items}
+    if grouped:
+        children = db.session.scalars(
+            select(Comment)
+            .where(belongs, Comment.parent_id.in_(grouped))
+            .order_by(Comment.id)
+        )
+        for comment in children:
+            grouped[comment.parent_id].append(comment)
+    n = db.session.scalar(
+        select(func.count(Comment.id)).where(belongs, Comment.disabled.is_(False))
+    )
+    extra = {}
+    if not lost:
+        prepare_posts([item])
+        extra["related"] = db.session.scalars(
+            select(Post)
+            .where(Post.category_id == item.category_id, Post.id != item.id)
+            .order_by(Post.timestamp.desc(), Post.id.desc())
+            .limit(4)
+        ).all()
+    return render_template(
+        "lpost.html" if lost else "post.html",
+        item=item,
+        form=form,
+        roots=page,
+        grouped=grouped,
+        total=n,
+        **extra,
+    )
+
+
+@main.get("/comment/<int:id>")
+def jump(id):
+    comment = record(Comment, id)
+    if comment.disabled and not current_user.can(Permission.MODERATE):
+        abort(404)
+    target = Comment.post_id if comment.post_id else Comment.lafpost_id
+    item_id = comment.post_id or comment.lafpost_id
+    root = comment.parent_id or id
+    before = db.session.scalar(
+        select(func.count(Comment.id)).where(
+            target == item_id, Comment.parent_id.is_(None), Comment.id < root
+        )
+    )
+    return redirect(
+        url_for(
+            ".post" if comment.post_id else ".lpost",
+            id=item_id,
+            page=before // 15 + 1,
+            _anchor=f"c-{id}",
+        )
+    )
+
+
+@main.route("/post/<int:id>", methods=["GET", "POST"])
+def post(id):
+    return discussion(record(Post, id))
+
+
+@main.route("/lpost/<int:id>", methods=["GET", "POST"])
+def lpost(id):
+    return discussion(record(LAFPost, id))
+
+
+@main.get("/lost&found")
+def lindex():
+    kind = request.args.get("kind", "")
+    status = request.args.get("status", "open")
+    q = query_text()
+    stmt = select(LAFPost)
+    if kind in ("lost", "found"):
+        stmt = stmt.filter_by(lorf=kind)
+    if status != "all":
+        stmt = stmt.filter_by(resolved=status == "resolved")
+    if q:
+        stmt = stmt.where(
+            LAFPost.title.icontains(q, autoescape=True)
+            | LAFPost.location.icontains(q, autoescape=True)
+            | LAFPost.details.icontains(q, autoescape=True)
+        )
+    results = paginate(stmt.order_by(LAFPost.timestamp.desc(), LAFPost.id.desc()))
+    return render_template("lindex.html", items=results, kind=kind, status=status, q=q)
+
+
+@main.route("/lost/new", methods=["GET", "POST"])
+@permission_required(Permission.WRITE)
+def new_lost():
+    form = LostAndFoundForm()
+    if form.validate_on_submit():
+        try:
+            photo = store_picture(form.photo, 1440)
+        except ValueError as error:
+            form.photo.errors.append(str(error))
+        else:
+            item = LAFPost(
+                author_id=current_user.id,
+                photo=photo,
+                title=form.title.data,
+                location=form.location.data,
+                details=form.details.data,
+                lorf=form.lorf.data,
+                contact=form.contact.data,
+                reward=form.reward.data,
+            )
+            db.session.add(item)
+            db.session.commit()
+            return redirect(url_for(".lpost", id=item.id))
+    return render_template("lost_form.html", form=form)
+
+
+@main.post("/lpost/<int:id>/resolve")
+@permission_required(Permission.WRITE)
+def resolve(id):
+    item = record(LAFPost, id)
+    if current_user.id != item.author_id:
+        abort(403)
+    item.resolved = target_state()
+    db.session.commit()
+    flash(
+        "已标记为办结，联系方式已对其他人隐藏。"
+        if item.resolved
+        else "已重新开放这条信息。",
+        "success",
+    )
+    return redirect(url_for(".lpost", id=id))
+
+
+@main.get("/lpost/<int:id>/photo")
+def photo(id):
+    item = record(LAFPost, id)
+    if not item.photo:
+        abort(404)
+    return picture_response(item.photo)
+
+
+@main.get("/user/<username>")
+def user(username):
+    person = student(username)
+    posts = paginate(
+        select(Post)
+        .filter_by(author_id=person.id)
+        .order_by(Post.timestamp.desc(), Post.id.desc())
+    )
+    prepare_posts(posts.items)
+    fans = db.session.scalar(
+        select(func.count()).select_from(Follow).filter_by(followed_id=person.id)
+    )
+    follows = db.session.scalar(
+        select(func.count()).select_from(Follow).filter_by(follower_id=person.id)
+    )
+    items = db.session.scalars(
+        select(LAFPost)
+        .filter_by(author_id=person.id)
+        .order_by(LAFPost.id.desc())
+        .limit(6)
+    ).all()
+    return render_template(
+        "user.html",
+        profile=person,
+        posts=posts,
+        fans=fans,
+        follows=follows,
+        items=items,
+    )
+
+
+@main.get("/ucomments/<username>")
+def ucomments(username):
+    person = student(username)
+    stmt = (
+        select(Comment)
+        .filter_by(author_id=person.id, disabled=False)
+        .options(joinedload(Comment.post), joinedload(Comment.lafpost))
+        .order_by(Comment.id.desc())
+    )
+    return render_template("activity.html", profile=person, entries=paginate(stmt))
+
+
+@main.route("/edit-profile", methods=["GET", "POST"])
+@permission_required(Permission.WRITE)
+def edit_profile():
+    form = EditProfileForm(obj=current_user)
+    if form.validate_on_submit():
+        try:
+            picture = store_picture(form.avatar, 448)
+        except ValueError as error:
+            form.avatar.errors.append(str(error))
+        else:
+            if picture:
+                current_user.real_avatar = picture
+            current_user.institute = form.institute.data
+            current_user.about_me = form.about_me.data
+            db.session.commit()
+            return redirect(url_for(".user", username=current_user.username))
+    return render_template("userinfo.html", form=form)
+
+
+@main.get("/avatar/<int:id>")
+def avatar(id):
+    person = record(User, id)
+    if not person.real_avatar:
+        abort(404)
+    return picture_response(person.real_avatar)
+
+
+@main.post("/follow/<username>", defaults={"enabled": True})
+@main.post("/unfollow/<username>", defaults={"enabled": False}, endpoint="unfollow")
+@permission_required(Permission.FOLLOW)
+def follow(username, enabled):
+    person = student(username)
+    if person.id == current_user.id:
+        abort(400)
+    set_link(Follow, enabled, follower_id=current_user.id, followed_id=person.id)
+    return redirect(url_for(".user", username=person.username))
+
+
+def follow_list(username, followers):
+    person = student(username)
+    join_key, filter_key = (
+        (Follow.follower_id, Follow.followed_id)
+        if followers
+        else (Follow.followed_id, Follow.follower_id)
+    )
+    stmt = (
+        select(User)
+        .join(Follow, User.id == join_key)
+        .where(filter_key == person.id)
+        .order_by(Follow.timestamp.desc(), User.id)
+    )
+    return render_template(
+        "followers.html", profile=person, followers=followers, people=paginate(stmt)
+    )
+
+
+@main.get("/followers/<username>")
+def followers(username):
+    return follow_list(username, True)
+
+
+@main.get("/followed_by/<username>")
+def followed_by(username):
+    return follow_list(username, False)
+
+
+@main.get("/announcement")
 def announcement():
+    return render_template(
+        "announcement.html",
+        entries=paginate(select(Announcement).order_by(Announcement.id.desc())),
+    )
+
+
+@main.post("/announcement")
+@admin_required
+def announce():
     form = AnnouncementForm()
     if form.validate_on_submit():
-        ann = Announcement(title=form.title.data,
-                           body=form.body.data,
-                           moment=datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-                           # author=current_user._get_current_object()
-                           )
-        db.session.add(ann)
-        return redirect(url_for('.announcement'))
-    page = request.args.get('page', 1, type=int)
-    pagination = Announcement.query.order_by(Announcement.timestamp.desc()).paginate(
-        page, per_page=current_app.config['FLASK_ANNOUNCEMENT_PER_PAGE'],
-        error_out=False)
-    announcements = pagination.items
-    return render_template('announcement.html', form=form, announcements=announcements,
-                           pagination=pagination,
-                           Map_options=getMap())
-
-
-@main.route('/administrator', methods=['Get','Post'])
-@login_required
-def administrator():
-    username = current_user.username
-    return render_template('administrator.html', Bar3D_options = getBar3D(),username=username, user=current_user)
-
-
-@main.route('/administrator2', methods=['Get', 'Post'])
-@login_required
-def administrator2():
-    username = current_user.username
-    return render_template('administrator2.html', Map_options = getMap(), username=username, user=current_user)
-
-@main.route('/administrator3', methods=['Get', 'Post'])
-@login_required
-def administrator3():
-    username = current_user.username
-    return render_template('administrator3.html', Bar_options = getBar(), username = username, user = current_user)
-
-@main.route('/user/<username>', methods=['GET', 'POST'])
-def user(username):
-    user = User.query.filter_by(username=username).first()
-    if user is None:
-        abort(404)
-    userKey = []
-    keyPosts = user.posts.order_by(Post.timestamp.desc())
-    for i in keyPosts:
-        userKey.append(i.keyA)
-        userKey.append(i.keyB)
-        userKey.append(i.keyC)
-        userKey.append(i.keyD)
-        userKey.append(i.keyE)
-    word_counts = Counter(userKey)
-    uK = word_counts.most_common(5)
-    userKeys = []
-    for i in uK:
-        userKeys.append(i[0])
-    user.keyA = userKeys[0]
-    user.keyB = userKeys[1]
-    user.keyC = userKeys[2]
-    user.keyD = userKeys[3]
-    user.keyE = userKeys[4]
-    page = request.args.get('page', 1, type=int)
-    pagination = user.posts.order_by(Post.timestamp.desc()).paginate(
-        page, per_page=current_app.config['FLASK_POSTS_PER_PAGE'],
-        error_out=False)
-    posts = pagination.items
-    return render_template('user.html', user=user, posts=posts,
-                           pagination=pagination, userKeys=userKeys)
-
-
-@main.route('/ucomments/<username>', methods=['GET', 'POST'])
-def ucomments(username):
-    user = User.query.filter_by(username=username).first()
-    if user is None:
-        abort(404)
-    page = request.args.get('page', 1, type=int)
-    pagination = user.comments.order_by(Comment.timestamp.desc()).paginate(
-        page, per_page=current_app.config['FLASK_COMMENTS_PER_PAGE'],
-        error_out=False)
-    comments = pagination.items
-    return render_template('ucomments.html', user=user, comments=comments,
-                           pagination=pagination)
-
-
-@main.route('/edit-profile', methods=['GET', 'POST'])
-@login_required
-def edit_profile():
-    form = EditProfileForm()
-    aform = ChangeAvatarForm()
-    if form.validate_on_submit():
-        current_user.username = form.username.data
-        current_user.birthday = form.birthday.data
-        current_user.name = form.name.data
-        current_user.about_me = form.about_me.data
-        current_user.institute = form.institute.data
-        db.session.add(current_user._get_current_object())
+        db.session.add(
+            Announcement(
+                author_id=current_user.id, title=form.title.data, body=form.body.data
+            )
+        )
         db.session.commit()
-        flash('Your profile has been updated')
-        return redirect(url_for('main.edit_profile', username=current_user.username))
-    if aform.validate_on_submit():
-        avatar = request.files['avatar']
-        fname = avatar.filename
-        upload_folder = current_app.config['UPLOAD_FOLDER']
-        allowed_extensions = ['png', 'jpg', 'jpeg', 'gif']
-        fext = fname.rsplit('.', 1)[-1] if '.' in fname else ''
-        if fext not in allowed_extensions:
-            flash('Please check if its one of png, '
-                  'jpg, jpeg and gif')
-            return redirect(url_for('main.edit_profile',
-                                    username=current_user.username))
-        target = '{}{}.{}'.format(upload_folder, current_user.username, fext)
-        avatar.save(target)
-        current_user.real_avatar = '/static/avatars/{}.{}'.format(current_user.username, fext)
-        db.session.add(current_user)
-        flash('Your avatar has been updated.')
-        return redirect(url_for('main.edit_profile', username=current_user.username))
-    form.username.data = current_user.username
-    form.birthday.data = current_user.birthday
-    form.name.data = current_user.name
-    form.about_me.data = current_user.about_me
-    form.institute.data = current_user.institute
-    username = current_user.username
-    return render_template('userinfo.html', aform=aform, form=form, username=username, user=current_user)
-
-
-@main.route('/follow/<username>')
-@login_required
-@permission_required(Permission.FOLLOW)
-def follow(username):
-    user = User.query.filter_by(username=username).first()
-    if user is None:
-        flash('Invalid user.')
-        return redirect(url_for('.index'))
-    if current_user.is_following(user):
-        flash('You are already following this user.')
-        return redirect(url_for('.user', username=username))
-    current_user.follow(user)
-    db.session.commit()
-    flash('You are now following %s.' % username)
-    return redirect(url_for('.user', username=username))
-
-
-@main.route('/unfollow/<username>')
-@login_required
-@permission_required(Permission.FOLLOW)
-def unfollow(username):
-    user = User.query.filter_by(username=username).first()
-    if user is None:
-        flash('Invalid user.')
-        return redirect(url_for('.index'))
-    if not current_user.is_following(user):
-        flash('You are not following this user.')
-        return redirect(url_for('.user', username=username))
-    current_user.unfollow(user)
-    db.session.commit()
-    flash('You are not following %s anymore.' % username)
-    return redirect(url_for('.user', username=username))
-
-
-@main.route('/followers/<username>')
-def followers(username):
-    user = User.query.filter_by(username=username).first()
-    if user is None:
-        flash('Invalid user. ')
-        return redirect(url_for(' .index'))
-    page = request.args.get('page', 1, type=int)
-    pagination = user.followers.paginate(
-        page, per_page=current_app.config['FLASKY_FOLLOWERS_PER_PAGE'],
-        error_out=False)
-    follows = [{'user': item.follower, 'moment': item.moment}
-               for item in pagination.items]
-    return render_template('followers.html', user=user, title="Followers of",
-                           endpoint='.followers', pagination=pagination,
-                           follows=follows)
-
-
-@main.route('/followed_by/<username>')
-def followed_by(username):
-    user = User.query.filter_by(username=username).first()
-    if user is None:
-        flash('Invalid user.')
-        return redirect(url_for('.index'))
-    page = request.args.get('page', 1, type=int)
-    pagination = user.followed.paginate(
-        page, per_page=current_app.config['FLASKY_FOLLOWERS_PER_PAGE'],
-        error_out=False)
-    follows = [{'user': item.followed, 'moment': item.moment}
-               for item in pagination.items]
-    return render_template('followers.html', user=user, title="Followed by",
-                           endpoint='.followed_by', pagination=pagination,
-                           follows=follows)
-
-
-@main.route('/all')
-@login_required
-def show_all():
-    resp = make_response(redirect(url_for('.index')))
-    resp.set_cookie('show_followed', '', max_age=30 * 24 * 60 * 60)
-    return resp
-
-
-@main.route('/followed')
-@login_required
-def show_followed():
-    resp = make_response(redirect(url_for('.index')))
-    resp.set_cookie('show_followed', '1', max_age=30 * 24 * 60 * 60)
-    return resp
-
-
-@main.route('/lpost/<int:id>', methods=['GET', 'Post'])
-def lpost(id):
-    lpost = LAFPost.query.get_or_404(id)
-    lpost.read_count += 1
-    category = Category.query.get(lpost.categories)
-    category.heat += 1
-    comment_count = lpost.comments.count()
-    form = CommentForm()
-    rform = ReplyForm()
-    if form.validate_on_submit():
-        comment = Comment(body=form.body.data,
-                          post=lpost,
-                          author=current_user._get_current_object(),
-                          moment=datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
-        db.session.add(comment)
-        db.session.commit()
-        flash('Your comment has been published')
-        return redirect(url_for('.lpost', id=lpost.id, page=-1, user=current_user))
-    if rform.validate_on_submit():
-        comment = Comment(body=rform.body.data,
-                          post=lpost,
-                          author=current_user._get_current_object(),
-                          moment=datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-                          parent=int(rform.parent))
-        db.session.add(comment)
-        db.session.commit()
-        flash('Your reply has been published')
-        return redirect(url_for('.lpost', id=lpost.id, page=-1, user=current_user))
-    page = request.args.get('page', 1, type=int)
-    if page == -1:
-        page = (lpost.comments.count() - 1) // \
-               current_app.config['FLASKY_COMMENTS_PER_PAGE'] + 1
-    pagination = lpost.comments.order_by(Comment.timestamp.desc()).paginate(
-        page, per_page=current_app.config['FLASKY_COMMENTS_PER_PAGE'],
-        error_out=False)
-    comments = pagination.items
-    return render_template('lpost.html', posts=[lpost], form=form,
-                           comments=comments, pagination=pagination, user=current_user, comment_count=comment_count)
-
-
-@main.route('/post/<int:id>', methods=['GET', 'Post'])
-def post(id):
-    result = testKey()
-    keyList = result['key']
-    keys = []
-    k = keyList[id - 1].split()
-    for i in k:
-        keys.append(i)
-    post = Post.query.get_or_404(id)
-    post.read_count += 1
-    category = Category.query.get(post.category_id)
-    category.heat += 1
-    post.keyA = keys[0]
-    post.keyB = keys[1]
-    post.keyC = keys[2]
-    post.keyD = keys[3]
-    post.keyE = keys[4]
-    comment_count = post.comments.count()
-    form = CommentForm()
-    rform = ReplyForm()
-    if form.validate_on_submit():
-        comment = Comment(body=form.body.data,
-                          post=post,
-                          author=current_user._get_current_object(),
-                          moment=datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
-        db.session.add(comment)
-        db.session.commit()
-        flash('Your comment has been published')
-        return redirect(url_for('.post', id=post.id, page=-1, user=current_user))
-    if rform.validate_on_submit():
-        comment = Comment(body=rform.body.data,
-                          post=post,
-                          author=current_user._get_current_object(),
-                          moment=datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-                          parent=int(rform.parent))
-        db.session.add(comment)
-        db.session.commit()
-        flash('Your reply has been published')
-        return redirect(url_for('.post', id=post.id, page=-1, user=current_user))
-    page = request.args.get('page', 1, type=int)
-    if page == -1:
-        page = (post.comments.count() - 1) // \
-               current_app.config['FLASKY_COMMENTS_PER_PAGE'] + 1
-    pagination = post.comments.order_by(Comment.timestamp.desc()).paginate(
-        page, per_page=current_app.config['FLASKY_COMMENTS_PER_PAGE'],
-        error_out=False)
-    comments = pagination.items
-    return render_template('post.html', posts=[post], form=form,
-                           comments=comments, pagination=pagination, user=current_user, comment_count=comment_count)
-
-
-@main.route('/edit/<int:id>', methods=['GET', 'POST'])
-@login_required
-def edit(id):
-    post = Post.query.get_or_404(id)
-    if current_user != post.author and \
-            not current_user.can(Permission.ADMINISTER):
-        abort(403)
-    form = PostForm()
-    if form.validate_on_submit():
-        post.title = form.title.data
-        post.body = form.body.data
-        post.category_id = form.category_id.data
-        categories = Category.query.get(post.category_id)
-        post.categories = categories.name
-        db.session.add(post)
-        flash('The post has been updated.')
-        return redirect(url_for('main.index'))
-        # return redirect(url_for('post', id=post.id))
-    form.title.data = post.title
-    form.body.data = post.body
-    form.category_id.data = post.category_id
-    return render_template('edit_post.html', form=form)
+        return redirect(url_for(".announcement"))
+    flash("请填写公告标题和内容，并检查长度。", "warning")
+    return redirect(url_for(".administrator", _anchor="publish"))

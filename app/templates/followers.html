@@ -1,43 +1,14 @@
-{% extends "bootstrap/base.html" %}
-{% block content %}
-{% import "_macros.html" as macros %}
-<link rel="stylesheet" href="../static/css/post.css" type="text/css">
-
-<!--<!DOCTYPE html>-->
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <title>Title</title>
-</head>
-<body>
- <div>
-        {% include 'base.html' %}
-    </div>
-
-<div class="page-header">
-    <h1>{{ title }} {{ user.username }}</h1>
-</div>
-
-<table class="table table-hover followers">
-    <thead><tr><th>User</th><th style="position: absolute; left: 1100px">Since</th></tr></thead>
-    {% for follow in follows %}
-    {% if follow.user != user %}
-    <tr>
-        <td>
-            <a href="{{ url_for('.user', username = follow.user.username) }}">
-
-                {{ follow.user.username }}
-
-            </a>
-        </td>
-        <td class="positionF">{{ follow.moment }}</td>
-    </tr>
-    {% endif %}
-    {% endfor %}
-</table>
-<div class="pagination">
-    {{ macros.pagination_widget(pagination, endpoint, username = user.username) }}
-</div>
+{% extends "base.html" %}
+{% from "_macros.html" import person,pager,empty with context %}
+{% set title=profile.username ~ (' 的粉丝' if followers else ' 关注的同学') %}
+{% block title %}{{ title }}{% endblock %}
+{% block body %}
+<section class="paper single">
+  <a class="back" href="{{ url_for('main.user',username=profile.username) }}">返回个人主页</a>
+  <h1>{{ title }}</h1>
+  {% for u in people.items %}
+  <div class="activity">{{ person(u) }}<p class="muted">{{ u.about_me }}</p></div>
+  {% else %}{{ empty("暂时没有记录","关注其他同学，可以在首页看到他们的动态。") }}{% endfor %}
+  {{ pager(people) }}
+</section>
 {% endblock %}
-</body>
-</html>

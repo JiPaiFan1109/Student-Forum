@@ -1,0 +1,4 @@
+app/static/vendor/** linguist-vendored -whitespace
+app/static/lucide/** linguist-vendored -whitespace
+*.png binary
+*.jpg binary

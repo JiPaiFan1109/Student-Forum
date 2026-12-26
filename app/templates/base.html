@@ -1,93 +1,76 @@
-
+{% from "_macros.html" import icon,avatar,csrf with context %}
+<!doctype html>
+<html lang="zh-CN">
 <head>
-
-                <!-- META TAGS -->
-                <meta charset="UTF-8" />
-                <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-                <title>BJUT Forum</title>
-
-                <link rel="shortcut icon" href="../static/img/logo.jpeg" />
-
-                <link rel='stylesheet' id='bootstrap-css-css'  href={{url_for("static", filename="css_b/bootstrap_lib.css")}} type='text/css' media='all' />
-
-                <link rel='stylesheet' id='responsive-css-css' href='../static/css_b/responsive.css' type='text/css' media='all' />
-                <link rel='stylesheet' id='pretty-photo-css-css' href='../static/js_b/prettyphoto/prettyPhotoaeb9.css?ver=3.1.4' type='text/css' media='all' />
-                <link rel='stylesheet' id='main-css-css' href='../static/css_b/main_index.css' type='text/css' media='all' />
-                <link href="../static/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-
-                <script src="../static/js_b/jquery-1.8.3.min.js"></script>
-                <link rel="stylesheet" href="../static/css/text.css" type="text/css">
-
-        </head>
-
-<!--This class is used to change colors-->
-<div class="header-wrapper">
-                        <header>
-                                <div class="container">
-                                        <div class="logo-container">
-                                                <span class="tag-line">
-                                                        <a class="forumName" href="{{url_for('main.index')}}">WeTalk</a>
-                                                </span>
-                                        </div>
-
-
-                                        <!--Start of Main Navigation-->
-                                        <nav class="main-nav">
-                                                <div class="menu-top-menu-container">
-                                                        <ul id="menu-top-menu" class="clearfix">
-                                                            <li ><a href="{{url_for('main.index')}}"><font size="4" color="#ffffff"><b>Home</b></font></a></li>
-<!--                                                            <li><button type="button" class="btn btn-primary" ><a href="{{url_for('main.index')}}">Home</a></button></li>-->
-
-                                                            {% if current_user.is_authenticated %}
-                                                                <li><a href="{{url_for('main.edit_profile')}}"><font size="4" color="#ffffff">Hi, {{ current_user.username }}</font></a>
-                                                                            <ul class="sub-menu">
-                                                                                    <li><a href="{{url_for('auth.logout')}}"><font color="#ffffff">Logout</font></a>
-                                                                                    <li><a href="{{url_for('main.edit_profile')}}"><font color="#ffffff">Account</font></a></li>
-                                                                            </ul>
-                                                                </li>
-                                                            {% else %}
-                                                                <li><a href="{{url_for('auth.login')}}"><font size="4" color="#ffffff">Login</font></a>
-                                                                            <ul class="sub-menu">
-                                                                                <li><a href="{{url_for('auth.register')}}"><font color="#ffffff">Register</font></a></li>
-                                                                                <li><a href="{{url_for('main.edit_profile')}}"><font color="#ffffff">Account</font></a></li>
-                                                                            </ul>
-                                                                </li>
-                                                            {% endif %}
-
-                                                                <li><a href="#"><font size="4" color="#ffffff">More</font></a>
-                                                                        <ul class="sub-menu">
-                                                                            <li><a href="{{url_for('main.lindex')}}"><font color="#ffffff">Lost and Found</font></a></li>
-                                                                            <li><a href="#"><font color="#ffffff">Transaction Platform</font></a></li>
-                                                                            <li><a href="#"><font color="#ffffff">Contact us</font></a></li>
-                                                                        </ul>
-                                                                </li>
-                                                                </li><a href="{{url_for('main.announcement')}}"><font size="4" color="#ffffff">Announcement</font></a>
-                                                                            <ul class="sub-menu">
-                                                                                <li><a href="{{url_for('main.announcement')}}"><font color="#ffffff">Announcement</font></a></li>
-                                                                            </ul>
-                                                                </li>
-
-                                                            {% if current_user.role_id == 3 %}
-                                                             <li><a href="{{url_for('main.administrator')}}"><font size="4" color="#ffffff"> Administrator</font></a>
-                                                                    <ul class="sub-menu">
-                                                                            <li><a href="{{url_for('main.administrator')}}"><font color="#ffffff"> Administrator</font></a></li>
-                                                                    </ul>
-                                                            </li>
-                                                            {% endif %}
-                                                        </ul>
-                                                </div>
-                                        </nav>
-                                        <!-- End of Main Navigation -->
-                                </div>
-                        </header>
-                </div>
-<script type='text/javascript' src='../static/js_b/jquery-1.8.3.min.js/'></script>
-                <script type='text/javascript' src='../static/js_b/jquery-1.8.3.min.js'></script>
-                <script type='text/javascript' src='../static/js_b/prettyphoto/jquery.prettyPhoto.js'></script>
-                <script type='text/javascript' src='../static/js_b/jflickrfeed.js'></script>
-				<script type='text/javascript' src='../static/js_b/jquery.liveSearch.js'></script>
-                <script type='text/javascript' src='../static/js_b/jquery.form.js'></script>
-                <script type='text/javascript' src='../static/js_b/jquery.validate.min.js'></script>
-                <script type='text/javascript' src='../static/js_b/custom.js'></script>
-                <script type='text/javascript' src='../static/js/text.js'></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}校园广场{% endblock %} · 北工大论坛</title>
+  <link rel="icon" href="{{ url_for('static',filename='lucide/messages-square.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static',filename='vendor/bootstrap.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static',filename='forum.css') }}">
+  <script defer src="{{ url_for('static',filename='forum.js') }}"></script>
+  {% block scripts %}{% endblock %}
+</head>
+<body>
+{% set ep=request.endpoint or '' %}
+{% set lost=ep in ['main.lindex','main.lpost','main.new_lost'] %}
+{% set admin=ep in ['main.administrator','main.moderate'] %}
+<a class="skip" href="#content">跳到主要内容</a>
+<header class="masthead">
+  <div class="wrap bar">
+    <a class="brand" href="{{ url_for('main.index') }}"><span class="brand-mark">{{ icon("messages-square") }}</span>北工大论坛</a>
+    <nav class="primary-nav" aria-label="主导航">
+      <a href="{{ url_for('main.index') }}" {% if ep in ('main.index','main.show_followed','main.suggestions','main.bookmarks','main.post') %}aria-current="page"{% endif %}>校园广场</a>
+      <a href="{{ url_for('main.lindex') }}" {% if lost %}aria-current="page"{% endif %}>失物招领</a>
+      <a href="{{ url_for('main.announcement') }}" {% if ep=='main.announcement' %}aria-current="page"{% endif %}>公告栏</a>
+      {% if current_user.is_administrator() %}
+      <a href="{{ url_for('main.administrator') }}" {% if admin %}aria-current="page"{% endif %}>管理</a>
+      {% elif current_user.can(Permission.MODERATE) %}
+      <a href="{{ url_for('main.moderate') }}" {% if admin %}aria-current="page"{% endif %}>管理</a>
+      {% endif %}
+    </nav>
+    <form method="get" action="{{ url_for('main.lindex' if lost else 'main.index') }}" class="search" role="search">
+      <button aria-label="搜索">{{ icon("search") }}</button>
+      {% if lost %}<input type="hidden" name="status" value="all">{% endif %}
+      <input type="search" name="q" value="{{ q|default('') }}" placeholder="{{ '搜索物品或地点' if lost else '搜索帖子或关键词' }}" aria-label="搜索内容" maxlength="80">
+    </form>
+    <div class="tools">
+      <a class="btn btn-primary post-button" href="{{ url_for('main.new_lost' if lost else 'main.create_post') }}">{{ icon("plus") }}{{ '发布信息' if lost else '发帖' }}</a>
+      {% if current_user.is_authenticated %}
+      <a href="{{ url_for('main.messages') }}" class="bell {{ 'unread' if unread }}" aria-label="我的消息{{ '，有未读回复' if unread }}">{{ icon("bell") }}</a>
+      <details class="profile-menu">
+        <summary aria-label="账号菜单">{{ avatar(current_user) }}{{ icon("chevron-down") }}</summary>
+        <div class="menu-panel">
+          <strong>{{ current_user.username }}</strong>
+          {% if current_user.confirmed %}
+          <a href="{{ url_for('main.user',username=current_user.username) }}">{{ icon("user-round") }}个人主页</a>
+          <a href="{{ url_for('main.bookmarks') }}">{{ icon("bookmark") }}我的收藏</a>
+          <a href="{{ url_for('main.edit_profile') }}">{{ icon("settings") }}资料设置</a>
+          {% else %}
+          <a href="{{ url_for('auth.unconfirmed') }}">完成邮箱确认</a>
+          {% endif %}
+          <form action="{{ url_for('auth.logout') }}" method="post">{{ csrf() }}<button>{{ icon("log-out") }}退出登录</button></form>
+        </div>
+      </details>
+      {% else %}
+      <a class="signin" href="{{ url_for('auth.login') }}">登录</a>
+      {% endif %}
+    </div>
+  </div>
+</header>
+<main id="content" class="wrap">
+  {% for category,message in get_flashed_messages(with_categories=true) %}
+    <div class="flash {{ category }}" role="status">{{ message }}</div>
+  {% endfor %}
+  {% if current_user.is_authenticated and not current_user.confirmed and not ep.startswith('auth.') %}
+  <div class="flash">确认邮箱后即可参与讨论。<a href="{{ url_for('auth.unconfirmed') }}">前往确认</a></div>
+  {% endif %}
+  {% block body %}{% endblock %}
+</main>
+<footer class="wrap site-footer">
+  <span>BJUT Student Forum · 学生个人项目</span>
+  {% if config.DEMO %}<span>本地演示 · 使用虚构账号和数据</span>{% endif %}
+</footer>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>

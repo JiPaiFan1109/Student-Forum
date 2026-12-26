@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_macros.html" import person,pager,empty,stamp,csrf with context %}
+{% set title=profile.username ~ ' 的公开回复' if profile else '我的消息' %}
+{% block title %}{{ title }}{% endblock %}
+{% block body %}
+<section class="paper single">
+  <div class="section-line">
+    <h1>{{ title }}</h1>
+    {% if not profile and unread %}
+    <form method="post" action="{{ url_for('main.mark_read') }}">{{ csrf() }}<button class="btn btn-light">全部标记为已读</button></form>
+    {% endif %}
+  </div>
+  {% for c in entries.items %}
+  <article class="activity">
+    <div class="byline">{{ person(c.author) }}{{ stamp(c) }}
+      {% if not profile and (not current_user.inbox_read_at or c.timestamp>current_user.inbox_read_at) %}<span class="tag">未读</span>{% endif %}
+    </div>
+    <a href="{{ url_for('main.jump',id=c.id) }}">
+      <p>{{ c.body_html|striptags|truncate(200,true,'…') }}</p>
+      <small>来自《{{ (c.post or c.lafpost).title }}》</small>
+    </a>
+  </article>
+  {% else %}{{ empty("暂无回复","有新的公开回复时会显示在这里。") }}{% endfor %}
+  {{ pager(entries) }}
+</section>
+{% endblock %}

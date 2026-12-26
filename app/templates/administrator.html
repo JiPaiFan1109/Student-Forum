@@ -1,106 +1,60 @@
-<!--<!DOCTYPE html>-->
-{% extends "bootstrap/base.html" %}
-{% block content %}
-<html lang="zh-CN">
-<style>
-    body{
-        background-position: center 0;
-        background-repeat: no-repeat;
-        background-image: url('../static/img/hi.jpg');
-        /*background-size: 100%;*/
-        background-attachment:fixed;
-        background-size: cover;
-        -webkit-background-size: cover;/* 兼容Webkit内核浏览器如Chrome和Safari */
-        -o-background-size: cover;/* 兼容Opera */
-        zoom: 1;
-
-        /*对8*/
-        /*background-size: 104%;*/
-    }
-</style>
-	<head>
-		<meta charset="utf-8" />
-		<title>MySpace</title>
-		    {% import "bootstrap/wtf.html" as wtf %}
-<!--		<link rel="stylesheet" href="../static/css_b/bootstrap_lib.css" type="text/css"/>-->
-<link href="../static/bootstrap/css/bootstrap.min.css" rel="stylesheet">
-
-		<link href="https://cdn.bootcdn.net/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css" rel="stylesheet">
-		<link rel="stylesheet" href="../static/css_userinfo/font-awesome.css" type="text/css"/>
-        <link rel="shortcut icon" href="../static/img/logo.jpeg" />
-        <link rel="stylesheet" href="../static/css_userinfo/admin.css" type="text/css">
-		<link rel="shortcut icon" href="../static/img/logo.jpeg" />
-		<link rel='stylesheet' id='main-css-css' href='../static/css_b/main_index.css' type='text/css' media='all' />
-		<link rel="stylesheet" href="../static/css/homepage.css" type="text/css">
-		<link rel="stylesheet" href="../static/css/announcement.css" type="text/css">
-		<script type="text/javascript" src="https://assets.pyecharts.org/assets/echarts.min.js"></script>
-		<script type="text/javascript" src="https://assets.pyecharts.org/assets/echarts-gl.min.js"></script>
-		<script type="text/javascript" src="https://assets.pyecharts.org/assets/maps/china.js"></script>
-	</head>
-	<body>
-	 <div>
-        {% include 'base.html' %}
+{% extends "base.html" %}
+{% from "_macros.html" import field,icon with context %}
+{% block title %}社区管理{% endblock %}
+{% block scripts %}
+<script defer src="{{ url_for('static',filename='vendor/echarts.min.js') }}"></script>
+<script defer src="{{ url_for('static',filename='dashboard.js') }}"></script>
+{% endblock %}
+{% block body %}
+<div class="dashboard">
+  <div class="section-line">
+    <div><h1>社区管理</h1><p class="muted">汇总校园广场与失物招领的活动，时间按北京时间统计。</p></div>
+    <div class="button-line">
+      <a href="{{ url_for('main.moderate') }}" class="btn btn-light">{{ icon('message-circle') }}回复管理</a>
+      <a href="#publish" class="btn btn-primary">{{ icon('megaphone') }}发布公告</a>
     </div>
-
-	 <div class="contain flash" >
-	{% for message in get_flashed_messages() %}
-	<div class="alert alert-info">
-    <button type="button" class="closeU xxx" data-dismiss="alert" aria-label="Close">
-		<span aria-hidden="true">Close</span>
-  </button>
-
-		<strong>{{ message }}</strong>
+  </div>
+  <div class="kpis">
+    {% for icon_name,label,number,explanation in [
+      ('users','已确认用户',data.students,'含管理员和版主'),
+      ('file-text','讨论帖',data.posts,'不含失物招领'),
+      ('messages-square','公开回复',data.comments,'含楼中楼和失物线索'),
+      ('backpack','待办失物招领',data.open,'另有 ' ~ data.resolved ~ ' 条已办结')] %}
+      <section class="paper kpi"><h2>{{ icon(icon_name) }}{{ label }}</h2><strong>{{ number }}</strong><small>{{ explanation }}</small></section>
+    {% endfor %}
+  </div>
+  <div class="charts">
+    <section class="paper chart-panel">
+      <h2>近七天的讨论</h2>
+      <p class="muted">每日发帖与当前仍可见的回复数</p>
+      <div class="chart" id="chart-0" role="img" aria-label="七天的帖子和回复趋势，具体数字见下方数据表"></div>
+      <details><summary>查看每日数据</summary>
+        <table class="table"><thead><tr><th>日期</th><th>帖子</th><th>回复</th></tr></thead>
+          <tbody>{% for day in data.days %}<tr><td>{{ day }}</td><td>{{ data.daily_posts[loop.index0] }}</td><td>{{ data.daily_comments[loop.index0] }}</td></tr>{% endfor %}</tbody>
+        </table>
+      </details>
+    </section>
+    <section class="paper chart-panel">
+      <h2>各板块发帖量</h2>
+      <p class="muted">全部讨论帖，按当前所属板块统计</p>
+      <div class="chart" id="chart-1" role="img" aria-label="各讨论板块发帖量，具体数字见下方数据表"></div>
+      <details><summary>查看板块数据</summary>
+        <table class="table"><thead><tr><th>板块</th><th>帖子</th></tr></thead>
+          <tbody>{% for cat in data.categories %}<tr><td>{{ cat }}</td><td>{{ data.distribution[loop.index0] }}</td></tr>{% endfor %}</tbody>
+        </table>
+      </details>
+    </section>
+  </div>
+  <section id="publish" class="paper publish">
+    <h2>发布校园公告</h2>
+    <p class="muted">新公告会显示在校园广场右侧，历史公告保留在公告栏。</p>
+    <form method="post" action="{{ url_for('main.announce') }}">
+      {{ form.hidden_tag() }}
+      {{ field(form.title,"简明说明本次通知的主题") }}
+      {{ field(form.body,"支持 Markdown 格式",rows=4) }}
+      <button class="btn btn-primary">确认发布公告</button>
+    </form>
+  </section>
 </div>
-{% endfor %}
-	</div>
-
-
-		<div class="navbar">
-			<input type="checkbox" id="checkbox" />
-			<label for="checkbox">
-				<i class="fa fa-toggle-right"></i>
-			</label>
-			<ul>
-				<li>
-					<img src="{{ user.real_avatar }}" >
-					<span>{{ user.username }}</span>
-				</li>
-				<li>
-					<a href="{{url_for('.administrator')}}">
-						<i class="fa fa-cubes"></i>
-						<span>Category Bar3D</span>
-					</a>
-				</li>
-				<li>
-					<a href="{{url_for('.administrator3')}}">
-						<i class="fa fa-sun-o" aria-hidden="true"></i>
-						<span>Heat and PostAmount</span>
-					</a>
-				</li>
-				<li>
-					<a href="{{url_for('.administrator2')}}">
-						<i class="fa fa-map-marker" aria-hidden="true"></i>
-						<span>Birthplace Distribution</span>
-					</a>
-				</li>
-			</ul>
-		</div>
-
-<div id="bar3D" className="chart-container" style="left:350px;width:990px; height:570px;"></div>
-
-
-
-
- <script>
-        var chart_bar3D = echarts.init(
-            document.getElementById('bar3D'), 'white', {renderer: 'canvas'});
-
-        var option_bar3D =  {{ Bar3D_options | safe }};
-
-        chart_bar3D.setOption(option_bar3D);
-    </script>
-
-
-	</body>
-</html>
+<script id="options" type="application/json">{{ options|tojson }}</script>
 {% endblock %}

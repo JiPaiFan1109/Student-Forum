@@ -1,9 +1,7 @@
-Dear {{ user.username }},
+{{ user.username }}，你好！
 
-Welcome to BJUT Forum!
+请在一小时内登录原账号，打开下方链接并确认邮箱。
 
-Please click on the following link to confirm your account：
+{{ link }}
 
-{{ url_for('auth.confirm', token=token, _external=True) }}
-
-If you never submit a registration request, please ignore this email.
+如果你没有申请注册，可以忽略这封邮件。

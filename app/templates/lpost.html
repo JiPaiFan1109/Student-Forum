@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_macros.html" import person,stamp,csrf,icon,lost_kind,back with context %}
+{% block title %}{{ item.title }} · 失物招领{% endblock %}
+{% block body %}
+<div class="two-column">
+  <div class="stack">
+    <article class="paper details-body">
+      {{ back('返回失物招领','main.lindex') }}
+      <h1>{{ lost_kind(item) }} {{ item.title }}</h1>
+      <div class="byline">{{ person(item.author) }} {{ stamp(item) }}<span>{{ item.read_count }} 浏览</span></div>
+      <div class="location">{{ icon("map-pin") }}{{ item.location }}</div>
+      <div class="prose">{{ item.body_html|safe }}</div>
+      {% if item.photo %}<img class="photo" src="{{ url_for('main.photo',id=item.id) }}" alt="{{ item.title }}的照片">{% endif %}
+      {% if item.reward %}<p class="muted">酬谢说明 · {{ item.reward }}</p>{% endif %}
+      <div class="contact">
+        <h2>{{ icon("user-round") }}联系方式</h2>
+        {% if item.can_view_contact(current_user) %}
+          <p>{{ item.contact }}</p>
+          {% if item.resolved %}<small>此条信息已办结，联系方式仅你本人可见。</small>{% endif %}
+        {% elif item.resolved %}
+          <p>此条信息已办结，联系方式已隐藏。</p>
+        {% elif current_user.is_authenticated %}
+          <a href="{{ url_for('auth.unconfirmed') }}">确认邮箱后查看联系方式</a>
+        {% else %}
+          <a href="{{ url_for('auth.login',next=request.path) }}">登录并确认邮箱后查看</a>
+        {% endif %}
+      </div>
+      {% if current_user.id==item.author_id %}
+        <form method="post" action="{{ url_for('main.resolve',id=item.id) }}" class="actions">
+          {{ csrf() }}<input name="active" type="hidden" value="{{ 0 if item.resolved else 1 }}">
+          <button class="btn btn-primary">{{ icon("circle-check") }}{{ '重新开放' if item.resolved else '标记为已办结' }}</button>
+          <small>由发布者更新状态</small>
+        </form>
+      {% endif %}
+    </article>
+    {% include "_discussion.html" %}
+  </div>
+  <aside class="paper sidebox tips">
+    <h2>{{ icon('circle-help') }}交接提醒</h2>
+    <ol>
+      <li>核对物品细节，避免公开证件和个人信息。</li>
+      <li>优先在服务台或校内公共区域交接。</li>
+      <li>找回物品后，请发布者标记办结，隐藏联系方式。</li>
+    </ol>
+  </aside>
+</div>
+{% endblock %}

@@ -1,48 +1,56 @@
 from flask_wtf import FlaskForm
-from wtforms import StringField, PasswordField, BooleanField, SubmitField, TextAreaField
-from wtforms.validators import DataRequired, Length, Email, Regexp, EqualTo
-from wtforms import ValidationError
-from ..models import User
+from wtforms import BooleanField, PasswordField, StringField
+from wtforms.validators import DataRequired, Email, EqualTo, Length, Regexp
+
+
+def strip(value):
+    return value.strip() if value else ""
 
 
 class LoginForm(FlaskForm):
-    email = StringField('', validators=[DataRequired(message='Email Address please')])
-    password = PasswordField('', validators=[DataRequired(message='Password please')])
-    remember_me = BooleanField('remember me')
-    submit = SubmitField('submit')
+    email = StringField(
+        "邮箱",
+        filters=[strip],
+        validators=[DataRequired("请填写邮箱。"), Length(max=254)],
+    )
+    password = PasswordField(
+        "密码", validators=[DataRequired("请填写密码。"), Length(max=128)]
+    )
+    remember_me = BooleanField("保持登录")
 
 
 class RegistrationForm(FlaskForm):
-    email = StringField('Email', validators=[DataRequired(), Length(1, 64),
-                                             Email()])
-    username = StringField('Username', validators=[
-        DataRequired(), Length(1, 64), Regexp('^[A-Za-z][A-Za-z0-9_.]*$', 0,
-                                              'Usernames must have only letters,'
-                                              ' dots or underscores')])
-    password = PasswordField('Password', validators=[
-        DataRequired(), EqualTo('password2', message='Password must match.')])
-    password2 = PasswordField('Confirm Password', validators=[DataRequired()])
-    submit = SubmitField('Register')
-
-    def validate_email(self, field):
-        if User.query.filter_by(email=field.data).first():
-            raise ValidationError('Email already registered.')
-
-    def validate_username(self, field):
-        if User.query.filter_by(username=field.data).first():
-            raise ValidationError('Username already in use')
-
-
-'''class UserInformationForm(FlaskForm):
-    username = StringField('Username', render_kw={'placeholder': 'Username'}, validators=[
-        DataRequired(), Length(1, 64), Regexp('^[A-Za-z][A-Za-z0-9_.]*$', 0,
-                                              'Usernames must have only letters,'
-                                              'numbers, dots or underscores')])
-    Firstname = StringField('Firstname', render_kw={'placeholder': 'San'}, validators=[DataRequired(), Length(1, 64)])
-    Lastname = StringField('Lastname', render_kw={'placeholder': 'Zhang'}, validators=[DataRequired(), Length(1, 64)])
-    Birthday = StringField('Birthday', render_kw={'placeholder': 'January 1st'},
-                           validators=[DataRequired(), Length(1, 64)])
-    PersonalizedSignature = TextAreaField('PersonalizedSignature', render_kw={'placeholder': 'Good'},
-                                          validators=[DataRequired(), Length(0, 500)])
-    submit = SubmitField('save changes')
-    UploadPortrait = SubmitField('change portrait')'''
+    username = StringField(
+        "昵称",
+        filters=[strip],
+        validators=[
+            DataRequired("请填写昵称。"),
+            Regexp(
+                r"^[\u4e00-\u9fffA-Za-z0-9_]{2,24}\Z",
+                message="昵称限 2 至 24 个汉字、字母、数字或下划线。",
+            ),
+        ],
+    )
+    email = StringField(
+        "邮箱",
+        filters=[strip],
+        validators=[
+            DataRequired("请填写邮箱。"),
+            Length(max=254),
+            Email(message="请填写有效邮箱。"),
+        ],
+    )
+    password = PasswordField(
+        "密码",
+        validators=[
+            DataRequired("请填写密码。"),
+            Length(min=8, max=128, message="密码需为 8 至 128 个字符。"),
+        ],
+    )
+    password2 = PasswordField(
+        "再次输入密码",
+        validators=[
+            DataRequired("请再次输入密码。"),
+            EqualTo("password", message="两次输入的密码不一致。"),
+        ],
+    )

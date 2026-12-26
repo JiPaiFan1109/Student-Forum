@@ -1,6 +1,74 @@
-这是一个为BJUT学生建造的论坛项目，
-支持邮箱注册登录及短信验证，包含基本的关注点赞发帖功能。
-主页将展示热点发帖及热点搜索词。
-此外，管理员端可以显示基本的用户使用情况（基于用户数据可视化功能）
+# 北工大论坛 · BJUT Student Forum
 
-This is a forum project built for BJUT students, supporting email registration and login as well as SMS verification. It includes basic functions such as following, liking, and posting. The homepage will display trending posts and popular search terms. Additionally, the administrator interface can display basic user activity (based on user data visualization features).
+[English](docs/README.en.md) · [失物招领示例](docs/images/lost.png) · [管理看板](docs/images/dashboard.png) · [查询与排序](app/main/queries.py) · [测试](tests)
+
+**一位同学把笔袋落在图书馆，想让更多人帮忙找，又不想在公开页面留下邮箱。找回来之后，联系方式还应该给谁看？**
+
+这是一个面向校园生活的 **Flask 社区项目**。同学们可以讨论课程、关注作者、收藏经验帖，也能发布寻物信息并在原帖跟进线索。版主负责管理回复，管理员通过看板了解各板块的活动并发布公告。
+
+![校园广场，左侧切换课程和社团等板块，中间浏览讨论，右侧查看公告、近期热词和失物信息](docs/images/forum.png)
+
+## 从“丢了笔袋”到“物品已找回”
+
+打开演示里的「深蓝色帆布笔袋」，可以从同一条记录看到发布者、热心同学和访客拥有的不同权限。
+
+| 阶段 | 公开信息 | 谁能查看单独填写的联系方式 |
+| --- | --- | --- |
+| 发布寻物 | 物品描述、时间、地点，以及可选的公开照片 | 已登录且完成邮箱确认的用户 |
+| 收到线索 | 其他同学可在帖子下回复，楼主的消息箱会收到提醒 | 权限不变，游客收到的 HTML 不包含该字段 |
+| 发布者标记办结 | 记录移至「已办结」，讨论历史保留 | 仅发布者本人，包括管理员在内的其他人都不可见 |
+| 重新开放 | 发布者可以将记录放回进行中的列表 | 已确认邮箱的登录用户重新可见 |
+
+[查看发布者视角](docs/images/lost.png) · [查看权限测试](tests/test_lost_found.py)
+
+联系方式由服务端决定是否输出。标题、正文、回复和照片仍会公开，发布前需要自行隐去证件、手机号等个人信息。邮箱确认仅表示用户完成了邮箱验证，项目没有接入学校身份系统。
+
+## 怎样找出值得看的讨论
+
+- **最新与关注**提供按时间排序的全站和关注列表。用户可以按板块筛选、搜索标题和正文，点击回复提醒会定位到原帖中对应的楼层。
+- **热门**只统计过去七天发生的互动。一个当前有效的赞计 1 分，一条仍然公开的回复计 2 分。浏览量单独显示，刷新页面不会提高热门分。
+- **推荐**统计当前用户点赞和收藏最多的两个板块，排除自己发布或已经互动过的帖子。没有记录时先展示其他同学的新帖。用户可以直接理解推荐依据。
+- **本周热词**由 [Jieba 与 TF-IDF](app/main/keyextract.py) 从公开帖子中提取。每篇最多保留五个词，再按出现过该词的帖子数汇总。个人搜索历史不参与计算。
+
+### 一个容易被忽略的查询问题
+
+假设 A 帖有 3 个赞、2 条回复，B 帖没有赞、只有 4 条回复。按规则 A 得 **7 分**，B 得 **8 分**，B 应排在前面。
+
+如果同时连接点赞明细和回复明细，A 会产生 `3 × 2 = 6` 行，直接计数会把同一次互动算好几遍。[热门查询](app/main/queries.py) 先分别按帖子汇总，再做外连接。这样既能保留零点赞的 B 帖，也能让两项计数互不干扰。[回归测试](tests/test_discussions.py) 使用了上面这组数据。
+
+## 管理员看见什么
+
+![社区管理看板，展示已确认用户、帖子、公开回复、未办结失物，以及每日趋势和各板块的发帖量](docs/images/dashboard.png)
+
+看板根据当前数据库生成。图中的演示库有 10 个已确认账号、14 篇讨论帖、14 条公开回复和 3 条待办失物信息。隐藏一条回复后，公开回复总数变为 13，恢复后回到 14。折线图按北京时间聚合最近七个自然日，柱状图统计所有讨论帖。两张图都可以展开查看数据表。
+
+[管理接口](app/main/echarts.py) 和页面使用同一套权限检查。普通用户无法读取汇总接口，版主可隐藏或恢复回复，只有管理员可以查看看板并发布公告。
+
+## 本地体验
+
+建议使用 Python 3.11，在项目根目录运行以下命令。
+
+```bash
+python -m venv .venv
+# Windows PowerShell
+.\.venv\Scripts\Activate.ps1
+# macOS / Linux 使用 source .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+python manage.py --demo
+```
+
+打开 [校园广场](http://127.0.0.1:5002)。演示账号、帖子、阅读数和公告均为[虚构样例](app/seed.py)，项目不代表学校官方平台。
+
+1. 以游客身份打开「失物招领」，查看笔袋详情。点击登录提示，选「学生体验」，回到原帖后就能看到联系方式和办结按钮。
+2. 在「校园广场」给帖子点赞、收藏或写一条回复。到「我的收藏」和「推荐」查看列表变化。
+3. 从头像菜单退出，再选「登录 → 管理员体验」。在「回复管理」隐藏刚才的回复，核对看板数字，再恢复公开。
+
+| 命令 | 用途 |
+| --- | --- |
+| `python manage.py --demo` | 独立的 `instance/demo.sqlite`，首次运行填充示例，再次启动保留操作结果 |
+| `python manage.py` | 使用 `instance/campus.sqlite`，关闭演示登录。开发模式通过页面按钮模拟邮箱确认 |
+| `python -m pytest -q` | 用隔离的测试库检查权限、排序、回复、上传、时间边界和邮件流程 |
+
+后端使用 **Flask、SQLAlchemy 和 SQLite**，页面由 **Jinja、Bootstrap 5 和原生 JavaScript** 渲染。Markdown 经过 nh3 清理，图片由 Pillow 重新编码，图表使用 PyEcharts 与 Apache ECharts。第三方静态文件随项目提供，无需构建前端。
+
+[工程说明](docs/engineering.md) 包含数据模型、注册与邮件配置、部署边界、测试方法及依赖许可。

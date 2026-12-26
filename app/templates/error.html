@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}请求未完成{% endblock %}
+{% block body %}
+<section class="paper single auth-card">
+  <h1>{{ status }}</h1>
+  <p class="intro">{{ explanation }}</p>
+  <a class="btn btn-primary" href="{{ url_for('main.index') }}">返回校园广场</a>
+</section>
+{% endblock %}

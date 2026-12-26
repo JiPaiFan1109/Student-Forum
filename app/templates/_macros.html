@@ -1,32 +1,97 @@
-{% macro pagination_widget(pagination, endpoint) %}
-<ul class="pagination">
-    <li {% if not pagination.has_prev %} class="disabled"{% endif %}>
-         <a href="{% if pagination.has_prev %}{{ url_for(endpoint,
-page = pagination.page - 1, **kwargs) }}{% else %}#{% endif %}">
-         &laquo;
-         </a>
-    </li>
-    {% for p in pagination.iter_pages() %}
-        {% if p %}
-            {% if p == pagination.page %}
-            <li class="active">
-                <a href="{{ url_for(endpoint, page = p, **kwargs) }}">{{ p }}</a>
-            </li>
-            {% else %}
-            <li>
-                <a href="{{ url_for(endpoint, page = p, **kwargs) }}">{{ p }}</a>
-            </li>
-            {% endif %}
-        {% else %}
-        <li class="disabled"><a href="#">&hellip;</a></li>
-        {% endif %}
-    {% endfor %}
-    <li {% if not pagination.has_next %} class="disabled"{% endif %}>
-        <a href="{% if pagination.has_next %}{{ url_for(endpoint,
-            page = pagination.page + 1, **kwargs) }}{% else %}#{% endif %}">
-            &raquo;
-        </a>
-    </li>
-</ul>
+{% macro icon(name) -%}
+<span aria-hidden="true" class="ico i-{{ name }}" style="--glyph:url('{{ url_for('static',filename='lucide/' ~ name ~ '.svg') }}')"></span>
+{%- endmacro %}
+
+{% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endmacro %}
+
+{% macro avatar(u,size='') -%}
+  {% if u.real_avatar %}
+    <img class="avatar {{ size }}" src="{{ url_for('main.avatar',id=u.id) }}" alt="">
+  {% else %}
+    <span class="avatar av-{{ u.id % 6 }} {{ size }}" aria-hidden="true">{{ u.username[:1]|upper }}</span>
+  {% endif %}
+{%- endmacro %}
+
+{% macro person(u) -%}
+<a class="person" href="{{ url_for('main.user',username=u.username) }}">{{ avatar(u) }}<span>{{ u.username }}</span></a>
+{%- endmacro %}
+
+{% macro stamp(obj) -%}
+<time datetime="{{ obj.timestamp.isoformat() }}Z" title="{{ obj.timestamp|campus_time }}">{{ obj.timestamp|relative_time }}</time>
+{%- endmacro %}
+
+{% macro field(f,placeholder='',help='',rows=0,autocomplete='') %}
+<div class="field">
+  {{ f.label(class_="form-label") }}
+  {% if f.type=='SelectField' %}
+    {{ f(class_="form-select") }}
+  {% elif rows %}
+    {{ f(class_="form-control",placeholder=placeholder,rows=rows) }}
+  {% elif f.type=='FileField' %}
+    {{ f(class_="form-control",accept=".jpg,.jpeg,.png,.webp") }}
+  {% else %}
+    {{ f(class_="form-control",placeholder=placeholder,autocomplete=autocomplete or 'off') }}
+  {% endif %}
+  {% if help %}<small>{{ help }}</small>{% endif %}
+  {% for msg in f.errors %}<p class="validation" role="alert">{{ msg }}</p>{% endfor %}
+</div>
 {% endmacro %}
 
+{% macro pager(page) %}
+{% if page.pages>1 or page.page>1 %}
+<nav class="pages" aria-label="分页">
+  {% if page.page>1 %}<a href="{{ page_url(page.prev_num or 1) }}">{{ icon('arrow-left') }}上一页</a>{% endif %}
+  <span>第 {{ page.page }} 页 / 共 {{ page.pages }} 页</span>
+  {% if page.has_next %}<a href="{{ page_url(page.next_num) }}">下一页{{ icon("arrow-right") }}</a>{% endif %}
+</nav>
+{% endif %}
+{% endmacro %}
+
+{% macro empty(heading,description) %}
+<div class="empty">
+  {{ icon("inbox") }}<h2>{{ heading }}</h2><p>{{ description }}</p>
+</div>
+{% endmacro %}
+
+{% macro post_list(posts,kind='') %}
+<div class="threads">
+  {% for post in posts.items %}
+  <article class="thread">
+    <div class="byline">
+      {{ person(post.author) }}
+      <span class="dot"></span>{{ stamp(post) }}
+      <a class="category" href="{{ url_for('main.index',category=post.category_id) }}">{{ post.category.name }}</a>
+    </div>
+    <a class="thread-link" href="{{ url_for('main.post',id=post.id) }}">
+      <h2>{{ post.title }}</h2>
+      <p>{{ post.body_html.split('</p>',1)[0]|striptags|truncate(190,true,'…') }}</p>
+    </a>
+    <div class="metrics">
+      <a href="{{ url_for('main.post',id=post.id,_anchor='comments') }}">{{ icon("message-circle") }}{{ post.n_comments }} 回复</a>
+      <span class="{{ 'voted' if post.liked }}">{{ icon("heart") }}{{ post.n_likes }} 赞</span>
+      <span>{{ icon("eye") }}{{ post.read_count }} 浏览</span>
+      {% if current_user.confirmed %}
+      <form class="push" action="{{ url_for('main.react',id=post.id,action='bookmark') }}" method="post" data-save>
+        {{ csrf() }}<input type="hidden" name="active" value="{{ 0 if post.saved else 1 }}">
+        <input type="hidden" name="origin" value="{{ kind }}">
+        <button class="save-icon {{ 'selected' if post.saved }}" aria-label="{{ '取消收藏' if post.saved else '收藏' }}《{{ post.title }}》" title="{{ '取消收藏' if post.saved else '收藏帖子' }}" aria-pressed="{{ 'true' if post.saved else 'false' }}">{{ icon("bookmark") }}</button>
+      </form>
+      {% endif %}
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{{ pager(posts) }}
+{% endmacro %}
+
+{% macro lost_kind(item) %}
+<span class="tag {{ 'resolved' if item.resolved else item.lorf }}">{{ '已办结' if item.resolved else ('寻物' if item.lorf=='lost' else '招领') }}</span>
+{% endmacro %}
+
+{% macro back(label='返回校园广场',target='main.index') %}
+<a class="back" href="{{ url_for(target) }}">{{ icon("arrow-left") }}{{ label }}</a>
+{% endmacro %}
+
+{% macro demo(role,title) %}
+<form method="post" action="{{ url_for('auth.demo_login',role=role,next=request.args.get('next','')) }}">{{ csrf() }}<button class="btn btn-light">{{ title }}</button></form>
+{% endmacro %}

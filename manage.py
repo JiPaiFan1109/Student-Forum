@@ -1,25 +1,36 @@
+"""Local entry point. Demo and real accounts never share a database."""
+
+import argparse
 import os
 
-from app import create_app, db
-from flask_migrate import Migrate, command
-from app.models import User, Role, Permission, Post, Comment, LAFPost
+from waitress import serve
+
+from app import create_app
 
 
-'''from flask_script import Manager, Shell'''
+def main():
+    parser = argparse.ArgumentParser(description="BJUT Student Forum")
+    parser.add_argument("--port", type=int, default=5002)
+    parser.add_argument(
+        "--demo",
+        action="store_true",
+        help="Run with fictional accounts on a separate database",
+    )
+    args = parser.parse_args()
+    if os.getenv("FORUM_ENV") == "production":
+        parser.error("Use app:create_app() with an HTTPS WSGI deployment in production")
+    app = create_app("development", {"DEMO": args.demo})
+    if not 1 <= args.port <= 65535:
+        parser.error("Choose a port from 1 to 65535")
+    print(f"Open http://127.0.0.1:{args.port}  (Ctrl+C to stop)", flush=True)
+    serve(
+        app,
+        host="127.0.0.1",
+        port=args.port,
+        threads=6,
+        max_request_body_size=app.config["MAX_CONTENT_LENGTH"] + 1,
+    )
 
-app = create_app(os.getenv('FLASK_CONFIG') or 'default')
-'''manager = Manager(app)'''
-'''Migrate(app, db)'''
-migrate = Migrate(app, db)
 
-
-@app.shell_context_processor
-def make_shell_context():
-    return dict(app=app, db=db, User=User, Role=Role, Permission=Permission, Post=Post, Comment=Comment, LAFPost=LAFPost)
-
-
-'''manager.add_command("shell", Shell(make_context=make_shell_context))
-manager.add_dbcommand('db', command)'''
-
-if __name__ == '__main__':
-    app.run()
+if __name__ == "__main__":
+    main()

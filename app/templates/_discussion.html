@@ -1,0 +1,49 @@
+{% from "_macros.html" import icon,stamp,csrf,person,field,empty,pager with context %}
+{% macro message(entry,child=false) %}
+<div class="comment {{ 'child' if child }}" id="c-{{ entry.id }}">
+  {% if entry.disabled %}
+    <p class="muted">这条回复已由版主隐藏。</p>
+  {% else %}
+    <div class="byline">
+      {{ person(entry.author) }}
+      {% if entry.author_id==item.author_id %}<span class="tag">楼主</span>{% endif %}
+      {{ stamp(entry) }}
+    </div>
+    <div class="prose">{{ entry.body_html|safe }}</div>
+    {% if current_user.can(Permission.COMMENT) and not child %}
+      <details class="reply-box">
+        <summary>{{ icon('message-circle') }}回复</summary>
+        <form method="post">
+          {{ csrf() }}<input type="hidden" name="parent" value="{{ entry.id }}">
+          <textarea name="body" class="form-control" rows="3" required maxlength="1500" aria-label="回复 {{ entry.author.username }}" placeholder="回复 {{ entry.author.username }}…"></textarea>
+          <button class="btn btn-light">提交回复</button>
+        </form>
+      </details>
+    {% endif %}
+  {% endif %}
+</div>
+{% endmacro %}
+<section class="paper details-body responses" id="comments">
+  <h2>全部回复 <span>{{ total }}</span></h2>
+  {% if current_user.can(Permission.COMMENT) %}
+  <form method="post" class="new-response">
+    {{ form.hidden_tag() }}
+    <textarea required name="body" rows="3" maxlength="1500" aria-label="写回复" class="form-control" placeholder="{{ '补充你知道的线索，请不要公开联系方式。' if item.lorf is defined else '分享你的经验或看法…' }}">{{ form.body.data or '' }}</textarea>
+    {% for msg in form.body.errors %}<p class="validation" role="alert">{{ msg }}</p>{% endfor %}
+    <div class="button-line end"><small>支持 Markdown</small><button class="btn btn-primary">{{ icon("send") }}发表回复</button></div>
+  </form>
+  {% elif current_user.is_authenticated %}
+    <p class="login-tip">确认邮箱后即可回复。</p>
+  {% else %}
+    <p class="login-tip"><a href="{{ url_for('auth.login',next=request.path) }}">登录</a> 后参与讨论。</p>
+  {% endif %}
+  {% for entry in roots.items %}
+  <div class="comment-tree">
+    {{ message(entry) }}
+    {% for child in grouped[entry.id] %}{{ message(child,true) }}{% endfor %}
+  </div>
+  {% else %}
+  <p class="muted">还没有回复，欢迎补充。</p>
+  {% endfor %}
+  {{ pager(roots) }}
+</section>

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon,field,back with context %}
+{% block title %}发布失物招领{% endblock %}
+{% block body %}
+<section class="paper single">
+  {{ back("返回失物招领","main.lindex") }}
+  <h1>发布失物招领</h1>
+  <p class="intro">标题、地点、描述和照片会公开。请保留一两处特征用于核实，不要上传证件、电话号码或个人二维码。</p>
+  <form method="post" enctype="multipart/form-data">
+    {{ form.hidden_tag() }}
+    {{ field(form.lorf) }}
+    {{ field(form.title,"例如，深蓝色帆布笔袋") }}
+    {{ field(form.location,"例如，图书馆三层") }}
+    {{ field(form.details,"描述物品外观、时间和大致经过。",rows=4) }}
+    {{ field(form.photo,help="选填，支持 4 MiB 以内的 PNG、JPEG、WebP 静态图片。") }}
+    {{ field(form.reward,"选填，酬谢说明将公开") }}
+    {{ field(form.contact,"例如，用于联系的邮箱","进行中仅已确认邮箱的登录用户可见。办结后仅发布者可见。") }}
+    <button class="btn btn-primary">{{ icon("send") }}发布信息</button>
+  </form>
+</section>
+{% endblock %}
